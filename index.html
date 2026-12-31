@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="tr">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"
+  /><title>BASKIN 3D • Hakan Aytaş</title>
+  <link rel="icon" type="image/svg+xml" href="/cephe/cephe.svg" />
+  <link rel="apple-touch-icon" href="/cephe/cephe-180.png" />
+  <meta name="apple-mobile-web-app-title" content="Baskın" /><meta
+    name="description"
+    content="Baskın basanındır. AKIN ve KALE ile çevrimiçi takım maçı ve bomba modu."
+  /><meta
+    name="theme-color"
+    content="#061620"
+  />
+  <style>
+    html,
+    body {
+      margin: 0;
+      inset: 0;
+      height: 100%;
+      width: 100%;
+      overflow: hidden;
+      background: #061620;
+      overscroll-behavior: none;
+      touch-action: none;
+    }
+    iframe {
+      position: fixed;
+      left: 0;
+      top: 0;
+      width: 100vw;
+      height: 100vh;
+      height: 100dvh;
+      border: 0;
+      display: block;
+      transform-origin: 0 0;
+    }
+    @media (orientation: portrait) {
+      iframe {
+        width: 100vh;
+        width: 100dvh;
+        height: 100vw;
+        transform: translateX(100vw) rotate(90deg);
+      }
+    }
+  </style>
+  <body>
+    <iframe
+      title="BASKIN"
+      allow="fullscreen; autoplay; clipboard-write"
+      allowfullscreen
+    ></iframe>
+    <script>
+      const stage = document.querySelector("iframe");
+
+      // The outer document owns fullscreen. Rotate only the game frame.
+      let raf;
+      function fit() {
+        const view = window.visualViewport;
+        const w = Math.round(view?.width || innerWidth),
+          h = Math.round(view?.height || innerHeight);
+        if (!w || !h) return;
+        const portrait = h > w;
+        Object.assign(stage.style, {
+          width: Math.max(w, h) + "px",
+          height: Math.min(w, h) + "px",
+          left: (view?.offsetLeft || 0) + "px",
+          top: (view?.offsetTop || 0) + "px",
+          transform: portrait
+            ? "translateX(" + w + "px) rotate(90deg)"
+            : "none",
+        });
+      }
+      function resizeGame() {
+        cancelAnimationFrame(raf);
+        raf = requestAnimationFrame(fit);
+      }
+      for (const event of ["resize", "orientationchange", "pageshow"])
+        window.addEventListener(event, resizeGame);
+      document.addEventListener("fullscreenchange", resizeGame);
+      window.visualViewport?.addEventListener("resize", resizeGame);
+      window.visualViewport?.addEventListener("scroll", resizeGame);
+      window.returnToMenu = () => {
+        history.replaceState(null, "", "./?v=26");
+        stage.contentWindow.location.replace("oyun.html?v=26");
+        resizeGame();
+      };
+      stage.onload = () => {
+        fit();
+        stage.focus();
+      };
+      fit();
+      stage.src = "oyun.html?v=26" + location.hash;
+    </script>
+  </body>
+</html>
