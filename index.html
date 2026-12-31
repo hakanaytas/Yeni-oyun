@@ -82,8 +82,8 @@
       window.visualViewport?.addEventListener("resize", resizeGame);
       window.visualViewport?.addEventListener("scroll", resizeGame);
       window.returnToMenu = () => {
-        history.replaceState(null, "", "./?v=26");
-        stage.contentWindow.location.replace("oyun.html?v=26");
+        history.replaceState(null, "", "./?v=27");
+        stage.contentWindow.location.replace("oyun.html?v=27");
         resizeGame();
       };
       stage.onload = () => {
@@ -91,7 +91,7 @@
         stage.focus();
       };
       fit();
-      stage.src = "oyun.html?v=26" + location.hash;
+      stage.src = "oyun.html?v=27" + location.hash;
     </script>
   </body>
 </html>

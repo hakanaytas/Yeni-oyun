@@ -9,7 +9,7 @@
   <link rel="apple-touch-icon" href="cephe-180.png" />
   <meta name="apple-mobile-web-app-title" content="Baskın" /><meta
     name="description"
-    content="YENİ OYUN  /  3D AKIN ve KALE ile çevrimiçi takım maçı ve bomba modu."
+    content="LİMAN 21  /  3D AKIN ve KALE ile çevrimiçi takım maçı ve bomba modu."
   /><meta
     name="theme-color"
     content="#061620"
@@ -67,7 +67,7 @@
         </button>
       </header>
       <section>
-        <div class="eyebrow">YENİ OYUN  /  3D</div>
+        <div class="eyebrow">LİMAN 21  /  3D</div>
         <h1>BASKIN</h1>
         <div class="tabs">
           <button id="solo" class="on">BOT MAÇI</button
@@ -616,6 +616,7 @@ async function districtArt(tex, box, i) {
         dish.rotation.x = -0.5;
       }
     } else if (car) {
+      if(fieldKit.car(b))continue;
       const col = [0, 0xe8e7df, 0xf4f0e4, 0x516881, 0xffb428][car],
         base = elevation(x, z);
       const part = (u, y, v, a, b, c, k) =>
@@ -706,7 +707,7 @@ const T = THREE,
   dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const maps = [
   [
-    "Boğaz • Yük Vapuru",
+    "Boğaz • Liman 21",
     "#a6dafa",
     "#ffac69",
     "İskele güverte",
@@ -738,7 +739,7 @@ let blocks,
   materials = [];
 async function setup(i, w) {
   blocks = plan(i);
-  await loadHeads();
+  await Promise.all([loadHeads(),fieldKit.warm(i)]);
   const canvas = document.createElement("canvas");
   if (
     !canvas.getContext("webgl2", { antialias: true }) &&
@@ -907,6 +908,7 @@ async function setup(i, w) {
     20,
     20,
   );
+  fieldKit.decorate(i,box);
   if (i === 0) ferry(box);
   else scenery(i, box);
   const tileRoof = await new T.TextureLoader().loadAsync("kiremit18.webp");
@@ -1886,6 +1888,7 @@ function drawHead(p, anchor) {
 }
 
 function drawActors(t) {
+  fieldKit.prepare(t);
   if (!rigs) {
     let cloth = document.createElement("canvas");
     cloth.width = cloth.height = 128;
@@ -1938,7 +1941,7 @@ function drawActors(t) {
       (!enemies(me, p) && dist(me, p) < 1.15)
     )
       continue;
-    for (let v of pose(p, t)) {
+    if(!fieldKit.live(p,t)) for (let v of pose(p, t)) {
       if (v.gear != null) {
         outfit(p, v);
         outfit(p, v, true);
@@ -2461,7 +2464,11 @@ function ferry(box) {
   for (let b of blocks) {
     const { x, z, w, d, h } = b;
     if (b.k === 4) box(x, h / 2, z, w, h, d, 0xffffff, 3);
-    if (!b.cargo) continue;
+    if(b.deck){
+       const m=fieldKit.place(b.deck,x,z,w,h,d,b.deck==="sack_trench"?pi/2:z<0?pi:0);
+       if(!m)box(x,h/2,z,w,h,d,0x485650);continue;
+    }
+    if (!b.cargo || fieldKit.cargo(b)) continue;
     const col = x * z > 0 ? 0xbc4224 : 0x137578;
     box(x, h / 2, z, w, h, d, col);
     for (let s of [-1, 1]) {
@@ -3035,7 +3042,7 @@ function fieldOverlay() {
       )
     )
       continue;
-    let v = project(c, groundAt(c) + 0.34);
+    let v = project(c, groundAt(c) + (render.paint?.34:.95));
     if (!v) continue;
     let w = Math.min(44, Math.max(10, (scale * 0.68) / v.d)),
       x = v.x,
@@ -5276,6 +5283,12 @@ function districts(i, block) {
       ],
       (x, z, w, d) => block(x, z, w, d, 2.55, 0, { cargo: true }),
     );
+    if(!online && mode!=="V")for(const s of [-1,1]){
+      block(7.6*s,16*s,3.35,4.45,2.7,2,{deck:"tank"});
+      block(-6.6*s,10*s,1.44,3.6,1.8,2,{deck:"sack_trench"});
+      block(8.7*s,3*s,3.9,1.33,2.1,2,{deck:"barrier_trash"});
+      block(-6.4*s,19*s,1.65,1.65,1.7,2,{deck:"crate"});
+    }
     shops([[0, 1.3, 2.7, 2.6, "locker", 12]]);
     return;
   }
@@ -7800,7 +7813,7 @@ async function begin(ids) {
     );
     await Promise.all([setup(mi, wp), aerial.decode().catch(() => {})]);
     $("loadText").textContent = "Rotalar hazırlanıyor";
-    makeCrates();
+    makeCrates();fieldKit.supplies();
     $("loadText").textContent = "Takımlar hazır";
     await new Promise((r) =>
       setTimeout(r, Math.max(0, 3000 - (performance.now() - since))),
@@ -9020,5 +9033,223 @@ const arsenal=(()=>{
  }};
 })();
 
-</script></body>
+</script><script src="/Yeni-oyun/core.js"></script><script>
+const fieldKit=(()=>{
+ const path='/Yeni-oyun/', models={},actors=new Map(),stock=[],cache={};
+ const roles=['soldier','enemy','hazmat'];
+ const unpack=async raw=>{
+   const data=await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+   return new GLTFLoader().parseAsync(data,'');
+ };
+ const get=async url=>{const r=await fetch(path+url);if(!r.ok)throw Error(url);return r};
+ const role=n=>cache[n]??=(async()=>models[n]=await unpack(await (await get('character_'+n+'.bin')).arrayBuffer()))();
+ const kit=n=>cache[n]??=(async()=>{
+    const pack=await (await get(n+'.json')).json();
+    await Promise.all(Object.entries(pack).map(async ([key,str])=>{
+      const file=await unpack(Uint8Array.from(atob(str),c=>c.charCodeAt(0)));
+      models[key]=file;
+    }));
+ })();
+ const warm=async i=>{
+   if(!window.DecompressionStream||!window.GLTFLoader)return;
+   await Promise.race([Promise.allSettled([...roles.map(role),kit('liman'),kit('sokak'),kit('arac')]).then(r=>r.forEach(x=>{if(x.reason)console.error(String(x.reason))})),new Promise(r=>setTimeout(r,6500))])
+ };
+ function human(n,side){
+   let src=models[n],node=cloneRig(src.scene),mixer=new T.AnimationMixer(node),clips={},last;
+   node.scale.setScalar(.86);
+   node.traverse(o=>{
+     if(!o.isMesh)return;
+     if(o.isSkinnedMesh)o.frustumCulled=false;
+     if(['Character_Main','Enemy_Red','Hazmat_Main'].includes(o.material.name)){
+       o.material=o.material.clone();o.material.color.set(side?0xd74024:0x217eaf);
+     }
+   });
+   for(let key of ['AK','Sniper','Pistol']){
+     const item=node.getObjectByName(key);if(item)item.visible=key==='AK';
+   }
+   function anim(name,dt){
+     if(name!==last){
+       const clip=src.animations.find(a=>a.name===name);
+       if(!clip)return;
+       const next=clips[name]??=mixer.clipAction(clip);
+       if(last)clips[last].fadeOut(.12);
+       next.reset().fadeIn(last?.12:0).play();last=name;
+     }
+     mixer.update(dt)
+   }
+   return {node,anim}
+ }
+ function live(p,t){
+   const enemy=enemies(me,p),n=roles[p.agent%3]||roles[+enemy];
+   if(!models[n]||(!p.bot&&[0,13].includes(p.agent)))return false;
+   let a=actors.get(p.id);
+   if(!a||a.n!==n||a.enemy!==enemy){
+     if(a)scene.remove(a.node);
+     a={...human(n,enemy),n,enemy,t,x:p.x,z:p.z,angle:p.a,shot:p.blast};
+     actors.set(p.id,a);scene.add(a.node)
+   }
+   const dt=Math.min(.1,(t-a.t)/1000),v=Math.hypot(p.x-a.x,p.z-a.z);
+   a.t=t;if(v>.01)a.until=t+155;
+   if(a.life!==p.life){a.life=p.life;a.angle=p.a;a.until=0}
+   if(a.shot!==p.blast){a.shot=p.blast;a.shotUntil=t+280}
+   a.angle+=Math.atan2(sin(p.a-a.angle),cos(p.a-a.angle))*Math.min(1,dt*20);
+   a.node.visible=true;a.node.position.set(p.x,groundAt(p)+.015,p.z);a.node.rotation.y=pi+a.angle;
+   a.x=p.x;a.z=p.z;
+   if(a.w!==p.w){
+     a.w=p.w;
+     for(const k of ['Pistol','AK','Sniper']){
+       const obj=a.node.getObjectByName(k);if(obj)obj.visible=k===(p.w<4?'Pistol':scoped(p.w)?'Sniper':'AK')
+     }
+   }
+   a.anim(t<a.until?(t<a.shotUntil?'Run_Shoot':'Run_Gun'):'Idle_Shoot',dt);
+   return true
+ }
+ function prepare(t){
+   for(let a of actors.values())a.node.visible=false;
+   for(let [item,c] of stock){
+     item.visible=!c.cool;
+     item.position.y=groundAt(c)+.055+.035*sin(t*.003+c.x);
+     item.rotation.y=t*.0008
+   }
+ }
+ function place(n,x,z,w,h,d,rot=0,y=elevation(x,z),tint){
+   if(!models[n])return;
+   let o=models[n].scene.clone();o.rotation.y+=rot;
+   let b=new T.Box3().setFromObject(o),s=b.getSize(new T.Vector3()),c=b.getCenter(new T.Vector3());
+   let parent=new T.Group(),scale=h/s.y;
+   parent.scale.set(w?w/s.x:scale,scale,d?d/s.z:scale);
+   o.position.sub(new T.Vector3(c.x,b.min.y,c.z));
+   parent.add(o);parent.position.set(x,y,z);parent.name=n;
+   o.traverse(m=>{if(m.isMesh){
+     m.castShadow=m.receiveShadow=true;
+     if(tint&&m.material.name==='Red'){m.material=m.material.clone();m.material.color.set(tint)}
+   }});
+   scene.add(parent);return parent
+ }
+ function cargo(b){
+   if(!models.container_long||!models.container_small)return false;
+   let {x,z,w,d,h}=b;
+   const n=Math.max(w,d)>6?2:1;
+   for(let j=0;j<n;j++)place(Math.max(w,d)>3.6?'container_long':'container_small',x+w*((j+.5)/n-.5),z,w/n-.025,h,d,d>w?pi/2:0,0,[0x126575,0xbe4d2b,0xd99b31,0x3b5d85][(Math.floor(Math.abs(z))+j+(x>0?1:0))%4]);
+   return true
+ }
+ function car(b){
+   const n=b.car===4?'taxi':b.x>0?'police':'van';
+   return !!place(n,b.x,b.z,b.w,b.h,b.d,(b.cross?pi/2:0)+(b.z>0?pi:0))
+ }
+ function decorate(i,box){
+   actors.clear();stock.length=0;
+   if(!i){
+     for(const a of [-1,1]){
+       const at=(n,x,z,h,w,d,rot=0,y=0)=>place(n,a*x,a*z,w,h,d,rot+(a<0?pi:0),y);
+       // Dockside staging areas beyond the guard rails.
+       box(20*a,-.7,6*a,14.2,1.3,37,0x686560);
+       box(20*a,-.11,6*a,14.2,.18,37,0x898882);
+       if(online||mode==="V")at('tank',16,14,3.1,4.2,5.3,-.5);
+       at('police',16,6,1.7,2.2,4.6);
+       at('van',20,9,2.4,2.4,5.2);
+       at('debris_broken_car',16,-4,1.8,2.65,5.5,.21);
+       at('structure_1',21,-8,6,10,6);
+       at('structure_3',22,19,10,8,5,pi/2);
+       at('barrier_trash',17,-1,2.2,4,1.2);
+       at('debris_tires',14,10,.94);
+       at('debris_pile',15,-8,.22);
+       at('trash_container',15,21,1.55);
+       at('pipes',20,1,1.3);
+       for(let j=0;j<5;j++){
+         at('fence_long',25,6*j-10,2,1,6,pi/2);
+         at('traffic_cone',13.75,2*j+1,.67);
+         at('barrier_single',13.5,3*j-10,.89,.72,2.9,pi/2);
+       }
+       for(let z of [-10,3,17])at('street_light',14,z,6,0,0,pi/2);
+       at('sack_trench',15,18,1.3,1,4,pi/2);
+       at('sack_trench_small',16,11,1.1);
+       // Palletised cargo remains within the container footprint.
+       at('pallet',-2.2,16,.17,1.68,1.45,0,2.55);
+       at('cardboard_boxes_2',-2.2,16,1.1,0,0,0,2.72);
+       at('cardboard_boxes_1',-3.6,16,.65,0,0,0,2.55);
+       at('cardboard_boxes_3',10.7,9,1.84,0,0,0,2.55);
+       at('gas_can',1,16,.68,0,0,0,2.55);
+       at('gas_tank',3.4,16,1.42,0,0,0,2.55);
+       at('exploding_barrel',2.25,16,1.1,0,0,0,2.55);
+       at('pallet_broken',15,12,.16);
+       for(const [x,z] of [[3,20],[-7,15],[8,3],[1,9]])at('debris_papers_1',x,z,.006,1.3,1,a*.7,.024);
+     }
+   }else{
+     for(const a of [-1,1]){
+       for(let j=0;j<8;j++)place('tree_'+(j%2+1),a*(j*8-27),a*28,0,6+j%4,0,j);
+       for(let j=0;j<6;j++)place('street_light',30*a,8*j-20,0,6,0,a*pi/2);
+       place('brick_wall_1',a*8,a*26,5,.5,.4,0,elevation(a*8,a*26)+2.5);
+       place('brick_wall_2',a*17,a*26,7,.95,.5,0,elevation(a*17,a*26)+2.5);
+     }
+     let j=0;
+     for(let b of blocks.filter(o=>o.k===7&&o.w>4&&o.d>4).slice(0,6)){
+       place(['gas_tank','crate','pipes'][j++%3],b.x,b.z,1.2,1.3,1.2,0,groundAt(b)+b.h+.13);
+     }
+   }
+ }
+ function supplies(){
+   if(render.paint)return;
+   for(let c of crates){
+     let o=place(c.med?'health':'crate',c.x,c.z,0,c.med?.49:.51,0);
+     if(o)stock.push([o,c])
+   }
+ }
+ return {role,models,human,live,prepare,place,decorate,cargo,car,warm,supplies}
+})();
+async function showcase(){
+ if(!window.GLTFLoader||!window.DecompressionStream)return;
+ await fieldKit.role('soldier');
+ if(started)return;
+ let preview=new T.WebGLRenderer({alpha:true,antialias:true,powerPreference:'low-power'});
+ const home=$('home'),stage=new T.Scene(),camera=new T.PerspectiveCamera(36,1,.05,20),canvas=preview.domElement;
+ canvas.id='agentStage';home.prepend(canvas);
+ camera.position.set(0,1.38,4.72);camera.lookAt(0,1.08,0);
+ const key=new T.DirectionalLight(0xffdeb0,2.4),edge=new T.DirectionalLight(0x71d7ff,3.1);
+ key.position.set(-4,5,4);edge.position.set(2,3,-3);
+ stage.add(key,edge,new T.HemisphereLight(0xfff7e0,0x9bc5ff,1.55));
+ const list=['soldier','hazmat','enemy'],tags=['MUHAFIZ','KİMYASAL','AKINCI'];
+ let index=0,angle=-.43,drag=null,model,prev=0;
+ const panel=document.createElement('div');panel.id='agents3';
+ panel.innerHTML='<button aria-label="Önceki model">‹</button><b></b><button aria-label="Sonraki model">›</button>';
+ home.append(panel);
+ function choose(dir){
+   index=(index+dir+3)%3;let k=index;
+   fieldKit.role(list[k]).then(()=>{
+     if(k!==index)return;
+     if(model)stage.remove(model.node);
+     model=fieldKit.human(list[k],k===2);model.node.scale.setScalar(.98);
+     stage.add(model.node);angle=-.43;model.anim('Idle',.2);
+     panel.children[1].textContent=tags[k]+'  /  0'+(k+1);
+   })
+ }
+ panel.firstChild.onclick=()=>choose(-1);panel.lastChild.onclick=()=>choose(1);
+ canvas.onpointerdown=e=>{drag=e.clientX;canvas.setPointerCapture(e.pointerId)};
+ canvas.onpointermove=e=>{if(drag!==null){angle+=(e.clientX-drag)*.018;drag=e.clientX}};
+ canvas.onpointerup=canvas.onpointercancel=()=>drag=null;
+ home.classList.add('showcase');choose(0);
+ function tick(t){
+   if(home.hidden||started){preview.dispose();canvas.remove();panel.remove();home.classList.remove('showcase');return}
+   requestAnimationFrame(tick);if(!model||t-prev<33||document.hidden)return;
+   const w=canvas.clientWidth,h=canvas.clientHeight;if(!h||!w)return;
+   if(canvas.width!==w||canvas.height!==h){preview.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix()}
+   model.anim('Idle',Math.min(.08,(t-prev)/1000));prev=t;
+   model.node.rotation.y=angle+.06*sin(t*.001);
+   preview.render(stage,camera);
+ }
+ requestAnimationFrame(tick)
+}
+showcase().catch(console.warn);
+
+</script><style>#home.showcase{background:linear-gradient(90deg,#06131afc 5%,#071c29d9 44%,#23364533 75%),linear-gradient(0deg,#06121af5 0%,transparent 58%),url(manzara/0.webp) center/cover,#223644}
+#home.showcase header,#home.showcase section,#home.showcase #roomWindow{z-index:3}
+#agentStage{position:absolute;inset:10% 1% auto auto;width:47%;height:81%;z-index:1;touch-action:none;cursor:grab}
+#agents3{position:absolute;right:5%;bottom:6%;width:34%;z-index:4;display:flex;align-items:center;justify-content:space-between;color:#ffe1a3;font:800 clamp(10px,1.4vw,15px) Arial;letter-spacing:.15em;background:#061521dd;border:1px solid #ffcd773d;border-radius:8px}
+#agents3 button{font-size:26px;padding:0;width:44px;height:38px;color:#ffc76b;border:0;background:none}
+#home.showcase #roomWindow{display:none}
+#home.showcase:has(#online:not([hidden])) #roomWindow{display:block;z-index:6}
+#home.showcase:has(#online:not([hidden])) #agents3{display:none}
+#home.showcase section{position:relative}
+#home.showcase:after{content:"";position:absolute;pointer-events:none;right:12%;bottom:15%;height:5%;width:24%;border-radius:50%;background:radial-gradient(ellipse,#060c12c0,transparent 70%)}
+</style></body>
 </html>
